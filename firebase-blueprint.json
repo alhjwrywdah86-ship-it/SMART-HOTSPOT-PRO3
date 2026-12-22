@@ -1,0 +1,404 @@
+{
+  "entities": {
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Trusted registry of platform Super Admin users.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII workspace identity and tenant binding.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "tenant_admin", "operator", "subscriber"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII document for authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "RoleDef": {
+      "title": "RoleDef",
+      "description": "System role definition catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["super_admin", "tenant_admin", "operator", "subscriber"] },
+        "labelAr": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "descriptionAr": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["id", "labelAr", "descriptionAr"]
+    },
+    "PermissionDef": {
+      "title": "PermissionDef",
+      "description": "System permission catalog.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "labelAr": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "descriptionAr": { "type": "string", "maxLength": 240 }
+      },
+      "required": ["key", "labelAr", "descriptionAr"]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "Commercial subscription plan limits and pricing.",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "targetAudience": { "type": "string", "maxLength": 200 },
+        "monthlyPriceUsd": { "type": "number" },
+        "durationMonths": { "type": "integer" },
+        "maxNetworks": { "type": "integer" },
+        "maxRouters": { "type": "integer" },
+        "maxStaff": { "type": "integer" },
+        "maxCardsPerMonth": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "monthlyPriceUsd", "durationMonths", "maxNetworks", "maxRouters", "maxStaff", "active", "createdAt", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Isolated customer workspace (SaaS or standalone license).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "brandName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "licenseType": { "type": "string", "enum": ["saas_cloud", "standalone_license"] },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "suspended", "expired"] },
+        "subscriptionStart": { "type": "string", "maxLength": 32 },
+        "subscriptionEnd": { "type": "string", "maxLength": 32 },
+        "primaryColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "maxLength": 7 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "brandName", "ownerUid", "licenseType", "planId", "status", "primaryColor", "createdAt", "updatedAt"]
+    },
+    "TenantMember": {
+      "title": "TenantMember",
+      "description": "Tenant user membership and RBAC permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["tenant_admin", "operator", "subscriber"] },
+        "permissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "tenantId", "fullName", "role", "permissions", "status", "createdAt", "updatedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Manual transfer verification and license renewal record.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "licenseType": { "type": "string", "enum": ["saas_cloud", "standalone_license"] },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "amountUsd": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["manual_transfer"] },
+        "transferReference": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "verificationStatus": { "type": "string", "enum": ["pending_review", "verified", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "planId", "licenseType", "amountUsd", "paymentMethod", "transferReference", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "Network": {
+      "title": "Network",
+      "description": "Hotspot network branch owned by a tenant.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "description": { "type": "string", "maxLength": 400 },
+        "location": { "type": "string", "maxLength": 160 },
+        "routerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "maintenance", "offline"] },
+        "connectionInstructions": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "name", "code", "status", "createdAt", "updatedAt"]
+    },
+    "RouterDevice": {
+      "title": "RouterDevice",
+      "description": "MikroTik RouterOS metadata without plaintext credentials.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "networkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "host": { "type": "string", "minLength": 3, "maxLength": 255 },
+        "port": { "type": "integer" },
+        "connectionType": { "type": "string", "enum": ["wireguard_api_ssl", "api_ssl", "rest_api", "api"] },
+        "status": { "type": "string", "enum": ["demo_simulated", "disconnected", "connected_live"] },
+        "hardwareModel": { "type": "string", "maxLength": 120 },
+        "routerOsVersion": { "type": "string", "maxLength": 80 },
+        "lastMessage": { "type": "string", "maxLength": 400 },
+        "secretRefId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "networkId", "name", "host", "port", "connectionType", "status", "secretRefId", "createdAt", "updatedAt"]
+    },
+    "RouterSecretMeta": {
+      "title": "RouterSecretMeta",
+      "description": "Encrypted router credential metadata isolated from Super Admin and public clients.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "routerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "usernameMasked": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "algorithm": { "type": "string", "enum": ["AES-256-GCM"] },
+        "encryptedHint": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "routerId", "usernameMasked", "algorithm", "updatedAt"]
+    },
+    "PackageProfile": {
+      "title": "PackageProfile",
+      "description": "Hotspot speed and pricing package profile.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "networkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "priceUsd": { "type": "number" },
+        "downloadLimit": { "type": "string", "maxLength": 16 },
+        "uploadLimit": { "type": "string", "maxLength": 16 },
+        "rateLimit": { "type": "string", "pattern": "^[0-9]+([kKmMgG])?/[0-9]+([kKmMgG])?$", "maxLength": 32 },
+        "userProfileName": { "type": "string", "maxLength": 64 },
+        "durationHours": { "type": "integer" },
+        "dataLimitMb": { "type": "integer" },
+        "sharedUsers": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "networkId", "name", "priceUsd", "rateLimit", "userProfileName", "durationHours", "dataLimitMb", "sharedUsers", "status", "createdAt", "updatedAt"]
+    },
+    "HotspotCard": {
+      "title": "HotspotCard",
+      "description": "Hotspot voucher card with sync status tracking.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "networkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9\\-]+$" },
+        "hasPassword": { "type": "boolean" },
+        "passwordHintMasked": { "type": "string", "maxLength": 40 },
+        "priceUsd": { "type": "number" },
+        "rateLimit": { "type": "string", "maxLength": 32 },
+        "durationHours": { "type": "integer" },
+        "dataLimitMb": { "type": "integer" },
+        "status": { "type": "string", "enum": ["new", "used", "active", "expired", "suspended", "cancelled"] },
+        "syncStatus": { "type": "string", "enum": ["pending_demo", "synced_live", "failed"] },
+        "batchId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "networkId", "packageId", "code", "hasPassword", "priceUsd", "rateLimit", "durationHours", "dataLimitMb", "status", "syncStatus", "createdAt", "updatedAt"]
+    },
+    "Subscriber": {
+      "title": "Subscriber",
+      "description": "Subscriber consumption and account status.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "networkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "cardCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "packageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "suspended", "expired"] },
+        "consumedMb": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "networkId", "username", "cardCode", "packageId", "status", "consumedMb", "createdAt", "updatedAt"]
+    },
+    "Session": {
+      "title": "Session",
+      "description": "Active or disconnected Hotspot session.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "networkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subscriberId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 64 },
+        "ipAddress": { "type": "string", "maxLength": 45 },
+        "macAddress": { "type": "string", "maxLength": 32 },
+        "uptimeLabel": { "type": "string", "maxLength": 32 },
+        "rxMb": { "type": "number" },
+        "txMb": { "type": "number" },
+        "status": { "type": "string", "enum": ["active_demo", "disconnected"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "networkId", "subscriberId", "username", "status", "updatedAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Sales ledger entry for a hotspot voucher.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "networkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cardId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cardCode": { "type": "string", "maxLength": 32 },
+        "packageName": { "type": "string", "maxLength": 120 },
+        "amountUsd": { "type": "number" },
+        "soldByUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "soldByName": { "type": "string", "maxLength": 120 },
+        "paymentType": { "type": "string", "enum": ["cash", "manual_transfer"] },
+        "isDemoData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "networkId", "cardId", "amountUsd", "soldByUserId", "paymentType", "isDemoData", "createdAt"]
+    },
+    "ReportSnapshot": {
+      "title": "ReportSnapshot",
+      "description": "Aggregated financial and usage snapshot.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "maxLength": 160 },
+        "periodStart": { "type": "string", "maxLength": 32 },
+        "periodEnd": { "type": "string", "maxLength": 32 },
+        "totalSalesUsd": { "type": "number" },
+        "cardsSold": { "type": "integer" },
+        "totalDataGb": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "label", "totalSalesUsd", "cardsSold", "totalDataGb", "createdAt"]
+    },
+    "PortalSettings": {
+      "title": "PortalSettings",
+      "description": "Per-network Captive Portal customization.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "networkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "welcomeTitle": { "type": "string", "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "primaryColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "maxLength": 7 },
+        "backgroundStyle": { "type": "string", "enum": ["obsidian_gold", "carbon_matte", "minimal_dark"] },
+        "requirePasswordField": { "type": "boolean" },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "supportUrl": { "type": "string", "maxLength": 300 },
+        "termsText": { "type": "string", "maxLength": 600 },
+        "instructionsText": { "type": "string", "maxLength": 600 },
+        "socialLink": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "networkId", "displayName", "welcomeTitle", "primaryColor", "backgroundStyle", "requirePasswordField", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit log entry.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "tenant_admin", "operator", "subscriber"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "targetType": { "type": "string", "maxLength": 64 },
+        "targetLabel": { "type": "string", "maxLength": 160 },
+        "severity": { "type": "string", "enum": ["info", "warning", "security"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorRole", "action", "targetType", "severity", "createdAt"]
+    },
+    "BackupRecord": {
+      "title": "BackupRecord",
+      "description": "Metadata record of exported backup snapshot.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 160 },
+        "scope": { "type": "string", "enum": ["tenant_only", "platform_snapshot"] },
+        "recordCount": { "type": "integer" },
+        "sizeKb": { "type": "integer" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "scope", "recordCount", "sizeKb", "createdByUid", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global platform configuration controlled by Super Admin.",
+      "type": "object",
+      "properties": {
+        "productName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "supportEmail": { "type": "string", "maxLength": 200 },
+        "supportPhone": { "type": "string", "maxLength": 40 },
+        "defaultLicenseNote": { "type": "string", "maxLength": 500 },
+        "allowManualTransferProof": { "type": "boolean" },
+        "runtimeMode": { "type": "string", "enum": ["DEMO_MODE", "PRODUCTION"] },
+        "phase": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productName", "runtimeMode", "phase", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminEntry" }, "description": "Trusted Super Admin UID registry." },
+    "/userProfiles/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Non-PII workspace identity." },
+    "/userPrivate/{uid}": { "schema": { "$ref": "#/entities/UserPrivate" }, "description": "Isolated PII email/phone." },
+    "/roles/{roleId}": { "schema": { "$ref": "#/entities/RoleDef" }, "description": "Role catalog." },
+    "/permissions/{permissionId}": { "schema": { "$ref": "#/entities/PermissionDef" }, "description": "Permission catalog." },
+    "/plans/{planId}": { "schema": { "$ref": "#/entities/Plan" }, "description": "Subscription plans catalog." },
+    "/systemSettings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Platform global settings." },
+    "/platformAuditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable Super Admin audit log." },
+    "/tenants/{tenantId}": { "schema": { "$ref": "#/entities/Tenant" }, "description": "Tenant root document." },
+    "/tenants/{tenantId}/members/{uid}": { "schema": { "$ref": "#/entities/TenantMember" }, "description": "Tenant RBAC members." },
+    "/tenants/{tenantId}/subscriptions/{subscriptionId}": { "schema": { "$ref": "#/entities/Subscription" }, "description": "Tenant subscription transfer records." },
+    "/tenants/{tenantId}/networks/{networkId}": { "schema": { "$ref": "#/entities/Network" }, "description": "Tenant networks." },
+    "/tenants/{tenantId}/routers/{routerId}": { "schema": { "$ref": "#/entities/RouterDevice" }, "description": "Tenant MikroTik devices (no secrets)." },
+    "/tenants/{tenantId}/routerSecrets/{secretId}": { "schema": { "$ref": "#/entities/RouterSecretMeta" }, "description": "Encrypted router credentials metadata isolated from Super Admin." },
+    "/tenants/{tenantId}/packages/{packageId}": { "schema": { "$ref": "#/entities/PackageProfile" }, "description": "Speed & pricing packages." },
+    "/tenants/{tenantId}/hotspotCards/{cardId}": { "schema": { "$ref": "#/entities/HotspotCard" }, "description": "Generated hotspot cards." },
+    "/tenants/{tenantId}/subscribers/{subscriberId}": { "schema": { "$ref": "#/entities/Subscriber" }, "description": "Subscribers." },
+    "/tenants/{tenantId}/sessions/{sessionId}": { "schema": { "$ref": "#/entities/Session" }, "description": "Active sessions." },
+    "/tenants/{tenantId}/sales/{saleId}": { "schema": { "$ref": "#/entities/Sale" }, "description": "Sales ledger." },
+    "/tenants/{tenantId}/reports/{reportId}": { "schema": { "$ref": "#/entities/ReportSnapshot" }, "description": "Reports snapshots." },
+    "/tenants/{tenantId}/portalSettings/{portalId}": { "schema": { "$ref": "#/entities/PortalSettings" }, "description": "Captive portal customization." },
+    "/tenants/{tenantId}/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Tenant immutable audit log." },
+    "/tenants/{tenantId}/backups/{backupId}": { "schema": { "$ref": "#/entities/BackupRecord" }, "description": "Tenant backup history." }
+  }
+}

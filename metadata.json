@@ -1,0 +1,6 @@
+{
+  "name": "SMART-HOTSPOT-PRO",
+  "description": "نظام تجاري متكامل متعدد العملاء لإدارة شبكات MikroTik Hotspot والمشتركين والكروت والسرعات والمبيعات والتقارير.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

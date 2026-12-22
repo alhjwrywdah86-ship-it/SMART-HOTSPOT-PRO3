@@ -1,0 +1,722 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Helpers (No custom claims, DB-backed RBAC)
+    // ------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'alhjwrywdah86@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function tenantPath(tenantId) {
+      return /databases/$(database)/documents/tenants/$(tenantId);
+    }
+
+    function memberPath(tenantId, uid) {
+      return /databases/$(database)/documents/tenants/$(tenantId)/members/$(uid);
+    }
+
+    function isTenantOwner(tenantId) {
+      return isVerified() &&
+        exists(tenantPath(tenantId)) &&
+        get(tenantPath(tenantId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isTenantMember(tenantId) {
+      return isVerified() && (
+        isTenantOwner(tenantId) ||
+        (exists(memberPath(tenantId, request.auth.uid)) &&
+          get(memberPath(tenantId, request.auth.uid)).data.status == 'active')
+      );
+    }
+
+    function isTenantAdmin(tenantId) {
+      return isVerified() && (
+        isTenantOwner(tenantId) ||
+        (exists(memberPath(tenantId, request.auth.uid)) &&
+          get(memberPath(tenantId, request.auth.uid)).data.status == 'active' &&
+          get(memberPath(tenantId, request.auth.uid)).data.role == 'tenant_admin')
+      );
+    }
+
+    function hasValidStr(data, key, minLen, maxLen) {
+      return data[key] is string && data[key].size() >= minLen && data[key].size() <= maxLen;
+    }
+
+    function isOptionalStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalStrOrNull(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidRateLimit(val) {
+      return val is string && val.size() >= 3 && val.size() <= 32 && val.matches('^[0-9]+([kKmMgG])?/[0-9]+([kKmMgG])?$');
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (Called on both create and update)
+    // ------------------------------------------------------------------
+    function isValidAdminEntry(data) {
+      return data.keys().hasAll(['uid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'tenantId', 'fullName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isOptionalStrOrNull(data, 'tenantId', 128) &&
+        hasValidStr(data, 'fullName', 1, 120) &&
+        data.role in ['super_admin', 'tenant_admin', 'operator', 'subscriber'] &&
+        data.status in ['active', 'suspended'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        hasValidStr(data, 'email', 3, 200) &&
+        isOptionalStr(data, 'phone', 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlan(data) {
+      return data.keys().hasAll(['nameAr', 'monthlyPriceUsd', 'durationMonths', 'maxNetworks', 'maxRouters', 'maxStaff', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nameAr', 'targetAudience', 'monthlyPriceUsd', 'durationMonths', 'maxNetworks', 'maxRouters', 'maxStaff', 'maxCardsPerMonth', 'active', 'createdAt', 'updatedAt']) &&
+        hasValidStr(data, 'nameAr', 2, 100) &&
+        isOptionalStr(data, 'targetAudience', 200) &&
+        data.monthlyPriceUsd is number && data.monthlyPriceUsd >= 0 &&
+        data.durationMonths is int && data.durationMonths >= 1 &&
+        data.maxNetworks is int && data.maxNetworks >= 1 &&
+        data.maxRouters is int && data.maxRouters >= 1 &&
+        data.maxStaff is int && data.maxStaff >= 1 &&
+        (!('maxCardsPerMonth' in data) || (data.maxCardsPerMonth is int && data.maxCardsPerMonth >= 1)) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTenant(data) {
+      return data.keys().hasAll(['name', 'brandName', 'ownerUid', 'licenseType', 'planId', 'status', 'primaryColor', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'brandName', 'ownerUid', 'licenseType', 'planId', 'status', 'subscriptionStart', 'subscriptionEnd', 'primaryColor', 'contactPhone', 'contactEmail', 'notes', 'createdAt', 'updatedAt']) &&
+        hasValidStr(data, 'name', 2, 120) &&
+        hasValidStr(data, 'brandName', 2, 100) &&
+        isValidId(data.ownerUid) &&
+        data.licenseType in ['saas_cloud', 'standalone_license'] &&
+        isValidId(data.planId) &&
+        data.status in ['active', 'suspended', 'expired'] &&
+        isOptionalStr(data, 'subscriptionStart', 32) &&
+        isOptionalStr(data, 'subscriptionEnd', 32) &&
+        isValidHexColor(data.primaryColor) &&
+        isOptionalStr(data, 'contactPhone', 40) &&
+        isOptionalStr(data, 'contactEmail', 200) &&
+        isOptionalStr(data, 'notes', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTenantMember(data, tenantId) {
+      return data.keys().hasAll(['uid', 'tenantId', 'fullName', 'role', 'permissions', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'tenantId', 'fullName', 'role', 'permissions', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.tenantId == tenantId &&
+        hasValidStr(data, 'fullName', 1, 120) &&
+        data.role in ['tenant_admin', 'operator', 'subscriber'] &&
+        data.permissions is list && data.permissions.size() <= 20 &&
+        (data.permissions.size() == 0 || data.permissions[0] is string) &&
+        data.status in ['active', 'suspended'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNetwork(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'name', 'code', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'name', 'code', 'description', 'location', 'routerId', 'status', 'connectionInstructions', 'createdAt', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        hasValidStr(data, 'name', 2, 120) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 32 && data.code.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isOptionalStr(data, 'description', 400) &&
+        isOptionalStr(data, 'location', 160) &&
+        isOptionalStrOrNull(data, 'routerId', 128) &&
+        data.status in ['active', 'maintenance', 'offline'] &&
+        isOptionalStr(data, 'connectionInstructions', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRouter(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'networkId', 'name', 'host', 'port', 'connectionType', 'status', 'secretRefId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'networkId', 'name', 'host', 'port', 'connectionType', 'status', 'hardwareModel', 'routerOsVersion', 'lastMessage', 'secretRefId', 'createdAt', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        isValidId(data.networkId) &&
+        hasValidStr(data, 'name', 2, 120) &&
+        hasValidStr(data, 'host', 3, 255) &&
+        data.port is int && data.port >= 1 && data.port <= 65535 &&
+        data.connectionType in ['wireguard_api_ssl', 'api_ssl', 'rest_api', 'api'] &&
+        data.status in ['demo_simulated', 'disconnected', 'connected_live'] &&
+        isOptionalStr(data, 'hardwareModel', 120) &&
+        isOptionalStr(data, 'routerOsVersion', 80) &&
+        isOptionalStr(data, 'lastMessage', 400) &&
+        isValidId(data.secretRefId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRouterSecret(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'routerId', 'usernameMasked', 'algorithm', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'routerId', 'usernameMasked', 'algorithm', 'encryptedHint', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        isValidId(data.routerId) &&
+        hasValidStr(data, 'usernameMasked', 2, 64) &&
+        data.algorithm in ['AES-256-GCM'] &&
+        isOptionalStr(data, 'encryptedHint', 200) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPackage(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'networkId', 'name', 'priceUsd', 'rateLimit', 'userProfileName', 'durationHours', 'dataLimitMb', 'sharedUsers', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'networkId', 'name', 'priceUsd', 'downloadLimit', 'uploadLimit', 'rateLimit', 'userProfileName', 'durationHours', 'dataLimitMb', 'sharedUsers', 'status', 'createdAt', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        isValidId(data.networkId) &&
+        hasValidStr(data, 'name', 2, 120) &&
+        data.priceUsd is number && data.priceUsd >= 0 &&
+        isOptionalStr(data, 'downloadLimit', 16) &&
+        isOptionalStr(data, 'uploadLimit', 16) &&
+        isValidRateLimit(data.rateLimit) &&
+        hasValidStr(data, 'userProfileName', 2, 64) &&
+        data.durationHours is int && data.durationHours >= 1 &&
+        data.dataLimitMb is int && data.dataLimitMb >= 0 &&
+        data.sharedUsers is int && data.sharedUsers >= 1 && data.sharedUsers <= 10 &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHotspotCard(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'networkId', 'packageId', 'code', 'hasPassword', 'priceUsd', 'rateLimit', 'durationHours', 'dataLimitMb', 'status', 'syncStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'networkId', 'packageId', 'code', 'hasPassword', 'passwordHintMasked', 'priceUsd', 'rateLimit', 'durationHours', 'dataLimitMb', 'status', 'syncStatus', 'batchId', 'createdAt', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        isValidId(data.networkId) &&
+        isValidId(data.packageId) &&
+        data.code is string && data.code.size() >= 4 && data.code.size() <= 32 && data.code.matches('^[a-zA-Z0-9\\-]+$') &&
+        data.hasPassword is bool &&
+        isOptionalStr(data, 'passwordHintMasked', 40) &&
+        data.priceUsd is number && data.priceUsd >= 0 &&
+        isValidRateLimit(data.rateLimit) &&
+        data.durationHours is int && data.durationHours >= 1 &&
+        data.dataLimitMb is int && data.dataLimitMb >= 0 &&
+        data.status in ['new', 'used', 'active', 'expired', 'suspended', 'cancelled'] &&
+        data.syncStatus in ['pending_demo', 'synced_live', 'failed'] &&
+        isOptionalStr(data, 'batchId', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriber(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'networkId', 'username', 'cardCode', 'packageId', 'status', 'consumedMb', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'networkId', 'username', 'cardCode', 'packageId', 'status', 'consumedMb', 'createdAt', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        isValidId(data.networkId) &&
+        hasValidStr(data, 'username', 2, 64) &&
+        hasValidStr(data, 'cardCode', 4, 32) &&
+        isValidId(data.packageId) &&
+        data.status in ['active', 'suspended', 'expired'] &&
+        data.consumedMb is number && data.consumedMb >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSession(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'networkId', 'subscriberId', 'username', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'networkId', 'subscriberId', 'username', 'ipAddress', 'macAddress', 'uptimeLabel', 'rxMb', 'txMb', 'status', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        isValidId(data.networkId) &&
+        isValidId(data.subscriberId) &&
+        hasValidStr(data, 'username', 2, 64) &&
+        isOptionalStr(data, 'ipAddress', 45) &&
+        isOptionalStr(data, 'macAddress', 32) &&
+        isOptionalStr(data, 'uptimeLabel', 32) &&
+        (!('rxMb' in data) || (data.rxMb is number && data.rxMb >= 0)) &&
+        (!('txMb' in data) || (data.txMb is number && data.txMb >= 0)) &&
+        data.status in ['active_demo', 'disconnected'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSale(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'networkId', 'cardId', 'amountUsd', 'soldByUserId', 'paymentType', 'isDemoData', 'createdAt']) &&
+        data.keys().hasOnly(['tenantId', 'networkId', 'cardId', 'cardCode', 'packageName', 'amountUsd', 'soldByUserId', 'soldByName', 'paymentType', 'isDemoData', 'createdAt']) &&
+        data.tenantId == tenantId &&
+        isValidId(data.networkId) &&
+        isValidId(data.cardId) &&
+        isOptionalStr(data, 'cardCode', 32) &&
+        isOptionalStr(data, 'packageName', 120) &&
+        data.amountUsd is number && data.amountUsd >= 0 &&
+        data.soldByUserId == request.auth.uid &&
+        isOptionalStr(data, 'soldByName', 120) &&
+        data.paymentType in ['cash', 'manual_transfer'] &&
+        data.isDemoData is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReport(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'label', 'totalSalesUsd', 'cardsSold', 'totalDataGb', 'createdAt']) &&
+        data.keys().hasOnly(['tenantId', 'label', 'periodStart', 'periodEnd', 'totalSalesUsd', 'cardsSold', 'totalDataGb', 'createdAt']) &&
+        data.tenantId == tenantId &&
+        hasValidStr(data, 'label', 2, 160) &&
+        isOptionalStr(data, 'periodStart', 32) &&
+        isOptionalStr(data, 'periodEnd', 32) &&
+        data.totalSalesUsd is number && data.totalSalesUsd >= 0 &&
+        data.cardsSold is int && data.cardsSold >= 0 &&
+        data.totalDataGb is number && data.totalDataGb >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPortalSettings(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'networkId', 'displayName', 'welcomeTitle', 'primaryColor', 'backgroundStyle', 'requirePasswordField', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'networkId', 'displayName', 'welcomeTitle', 'subtitle', 'primaryColor', 'backgroundStyle', 'requirePasswordField', 'contactPhone', 'supportUrl', 'termsText', 'instructionsText', 'socialLink', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        isValidId(data.networkId) &&
+        hasValidStr(data, 'displayName', 2, 120) &&
+        hasValidStr(data, 'welcomeTitle', 2, 160) &&
+        isOptionalStr(data, 'subtitle', 240) &&
+        isValidHexColor(data.primaryColor) &&
+        data.backgroundStyle in ['obsidian_gold', 'carbon_matte', 'minimal_dark'] &&
+        data.requirePasswordField is bool &&
+        isOptionalStr(data, 'contactPhone', 40) &&
+        isOptionalStr(data, 'supportUrl', 300) &&
+        isOptionalStr(data, 'termsText', 600) &&
+        isOptionalStr(data, 'instructionsText', 600) &&
+        isOptionalStr(data, 'socialLink', 300) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubscription(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'planId', 'licenseType', 'amountUsd', 'paymentMethod', 'transferReference', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'planId', 'licenseType', 'startDate', 'endDate', 'amountUsd', 'paymentMethod', 'transferReference', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        isValidId(data.planId) &&
+        data.licenseType in ['saas_cloud', 'standalone_license'] &&
+        isOptionalStr(data, 'startDate', 32) &&
+        isOptionalStr(data, 'endDate', 32) &&
+        data.amountUsd is number && data.amountUsd >= 0 &&
+        data.paymentMethod == 'manual_transfer' &&
+        hasValidStr(data, 'transferReference', 3, 100) &&
+        data.verificationStatus in ['pending_review', 'verified', 'rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorRole', 'action', 'targetType', 'severity', 'createdAt']) &&
+        data.keys().hasOnly(['tenantId', 'actorUid', 'actorName', 'actorRole', 'action', 'targetType', 'targetLabel', 'severity', 'createdAt']) &&
+        isOptionalStrOrNull(data, 'tenantId', 128) &&
+        data.actorUid == request.auth.uid &&
+        isOptionalStr(data, 'actorName', 120) &&
+        data.actorRole in ['super_admin', 'tenant_admin', 'operator', 'subscriber'] &&
+        hasValidStr(data, 'action', 2, 240) &&
+        hasValidStr(data, 'targetType', 2, 64) &&
+        isOptionalStr(data, 'targetLabel', 160) &&
+        data.severity in ['info', 'warning', 'security'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBackupRecord(data) {
+      return data.keys().hasAll(['label', 'scope', 'recordCount', 'sizeKb', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['tenantId', 'label', 'scope', 'recordCount', 'sizeKb', 'createdByUid', 'createdAt']) &&
+        isOptionalStrOrNull(data, 'tenantId', 128) &&
+        hasValidStr(data, 'label', 2, 160) &&
+        data.scope in ['tenant_only', 'platform_snapshot'] &&
+        data.recordCount is int && data.recordCount >= 0 &&
+        data.sizeKb is int && data.sizeKb >= 0 &&
+        data.createdByUid == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['productName', 'runtimeMode', 'phase', 'updatedAt']) &&
+        data.keys().hasOnly(['productName', 'supportEmail', 'supportPhone', 'defaultLicenseNote', 'allowManualTransferProof', 'runtimeMode', 'phase', 'updatedAt']) &&
+        hasValidStr(data, 'productName', 2, 80) &&
+        isOptionalStr(data, 'supportEmail', 200) &&
+        isOptionalStr(data, 'supportPhone', 40) &&
+        isOptionalStr(data, 'defaultLicenseNote', 500) &&
+        (!('allowManualTransferProof' in data) || data.allowManualTransferProof is bool) &&
+        data.runtimeMode in ['DEMO_MODE', 'PRODUCTION'] &&
+        data.phase is int && data.phase >= 1 && data.phase <= 12 &&
+        data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Platform Top-Level Collections
+    // ------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (uid == request.auth.uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid) && isSuperAdmin() && isValidAdminEntry(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    match /userProfiles/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (uid == request.auth.uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid) && isVerified() && uid == request.auth.uid &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().role == 'subscriber' &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isVerified() && isValidUserProfile(incoming()) && (
+        (isSuperAdmin() &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['tenantId', 'fullName', 'role', 'status', 'updatedAt'])) ||
+        (uid == request.auth.uid &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'updatedAt']))
+      );
+      allow delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    match /userPrivate/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (uid == request.auth.uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid) && isVerified() && uid == request.auth.uid &&
+        isValidUserPrivate(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isVerified() && isValidUserPrivate(incoming()) &&
+        (uid == request.auth.uid || isSuperAdmin()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']);
+      allow delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    match /roles/{roleId} {
+      allow get: if isValidId(roleId) && isVerified();
+      allow list: if isVerified() && resource.data.id in ['super_admin', 'tenant_admin', 'operator', 'subscriber'];
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    match /permissions/{permissionId} {
+      allow get: if isValidId(permissionId) && isVerified();
+      allow list: if isVerified() && resource.data.key is string;
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    match /plans/{planId} {
+      allow get: if isValidId(planId) && isVerified();
+      allow list: if isVerified() && (resource.data.active == true || isSuperAdmin());
+      allow create: if isValidId(planId) && isSuperAdmin() &&
+        isValidPlan(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(planId) && isSuperAdmin() &&
+        isValidPlan(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nameAr', 'targetAudience', 'monthlyPriceUsd', 'durationMonths', 'maxNetworks', 'maxRouters', 'maxStaff', 'maxCardsPerMonth', 'active', 'updatedAt']);
+      allow delete: if isValidId(planId) && isSuperAdmin();
+    }
+
+    match /systemSettings/{settingId} {
+      allow get: if isValidId(settingId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(settingId) && isSuperAdmin() &&
+        isValidSystemSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isSuperAdmin() &&
+        isValidSystemSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'supportEmail', 'supportPhone', 'defaultLicenseNote', 'allowManualTransferProof', 'runtimeMode', 'phase', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /platformAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(logId) && isSuperAdmin() &&
+        isValidAuditLog(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Tenants & Strictly Isolated Subcollections (Master Gate)
+    // ------------------------------------------------------------------
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && isVerified() && (isSuperAdmin() || isTenantMember(tenantId));
+      allow list: if isVerified() && (isSuperAdmin() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(tenantId) && isVerified() &&
+        isValidTenant(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isSuperAdmin() || incoming().ownerUid == request.auth.uid);
+      allow update: if isValidId(tenantId) && isVerified() && isValidTenant(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'brandName', 'licenseType', 'planId', 'status', 'subscriptionStart', 'subscriptionEnd', 'notes', 'updatedAt'])) ||
+          (isTenantAdmin(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['brandName', 'primaryColor', 'contactPhone', 'contactEmail', 'updatedAt']))
+        );
+      allow delete: if isValidId(tenantId) && isSuperAdmin();
+
+      // Members / Staff RBAC
+      match /members/{uid} {
+        allow get: if isValidId(uid) && isVerified() && (isSuperAdmin() || isTenantMember(tenantId));
+        allow list: if isVerified() && resource.data.tenantId == tenantId && (isSuperAdmin() || isTenantAdmin(tenantId));
+        allow create: if isValidId(uid) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidTenantMember(incoming(), tenantId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(uid) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidTenantMember(incoming(), tenantId) &&
+          incoming().uid == existing().uid &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'role', 'permissions', 'status', 'updatedAt']);
+        allow delete: if isValidId(uid) && isVerified() && isTenantAdmin(tenantId);
+      }
+
+      // Subscriptions & Manual Transfer Proofs
+      match /subscriptions/{subscriptionId} {
+        allow get: if isValidId(subscriptionId) && isVerified() && (isSuperAdmin() || isTenantAdmin(tenantId));
+        allow list: if isVerified() && (isSuperAdmin() || (resource.data.tenantId == tenantId && isTenantAdmin(tenantId)));
+        allow create: if isValidId(subscriptionId) && isVerified() && (isSuperAdmin() || isTenantAdmin(tenantId)) &&
+          isValidSubscription(incoming(), tenantId) &&
+          incoming().verificationStatus == 'pending_review' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(subscriptionId) && isSuperAdmin() &&
+          isValidSubscription(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'startDate', 'endDate', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Networks
+      match /networks/{networkId} {
+        allow get: if isValidId(networkId) && isVerified() && (isSuperAdmin() || isTenantMember(tenantId));
+        allow list: if isVerified() && resource.data.tenantId == tenantId && (isSuperAdmin() || isTenantMember(tenantId));
+        allow create: if isValidId(networkId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidNetwork(incoming(), tenantId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(networkId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidNetwork(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'description', 'location', 'routerId', 'status', 'connectionInstructions', 'updatedAt']);
+        allow delete: if isValidId(networkId) && isVerified() && isTenantAdmin(tenantId);
+      }
+
+      // Routers (Metadata Only — No Plaintext Passwords)
+      match /routers/{routerId} {
+        allow get: if isValidId(routerId) && isVerified() && (isSuperAdmin() || isTenantMember(tenantId));
+        allow list: if isVerified() && resource.data.tenantId == tenantId && (isSuperAdmin() || isTenantMember(tenantId));
+        allow create: if isValidId(routerId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidRouter(incoming(), tenantId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(routerId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidRouter(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'host', 'port', 'connectionType', 'status', 'hardwareModel', 'routerOsVersion', 'lastMessage', 'secretRefId', 'updatedAt']);
+        allow delete: if isValidId(routerId) && isVerified() && isTenantAdmin(tenantId);
+      }
+
+      // Router Secrets (STRICT: Even Super Admin is DENIED random read/list access!)
+      match /routerSecrets/{secretId} {
+        allow get, list: if false;
+        allow create: if isValidId(secretId) && isVerified() && isTenantOwner(tenantId) &&
+          isValidRouterSecret(incoming(), tenantId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(secretId) && isVerified() && isTenantOwner(tenantId) &&
+          isValidRouterSecret(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().routerId == existing().routerId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['usernameMasked', 'algorithm', 'encryptedHint', 'updatedAt']);
+        allow delete: if isValidId(secretId) && isVerified() && isTenantOwner(tenantId);
+      }
+
+      // Packages & Rate Limits
+      match /packages/{packageId} {
+        allow get: if isValidId(packageId) && isVerified() && isTenantMember(tenantId);
+        allow list: if isVerified() && resource.data.tenantId == tenantId && isTenantMember(tenantId);
+        allow create: if isValidId(packageId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidPackage(incoming(), tenantId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(packageId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidPackage(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'priceUsd', 'downloadLimit', 'uploadLimit', 'rateLimit', 'userProfileName', 'durationHours', 'dataLimitMb', 'sharedUsers', 'status', 'updatedAt']);
+        allow delete: if isValidId(packageId) && isVerified() && isTenantAdmin(tenantId);
+      }
+
+      // Hotspot Cards / Vouchers
+      match /hotspotCards/{cardId} {
+        allow get: if isValidId(cardId) && isVerified() && isTenantMember(tenantId);
+        allow list: if isVerified() && resource.data.tenantId == tenantId && isTenantMember(tenantId);
+        allow create: if isValidId(cardId) && isVerified() && isTenantMember(tenantId) &&
+          isValidHotspotCard(incoming(), tenantId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(cardId) && isVerified() && isValidHotspotCard(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (isTenantAdmin(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'syncStatus', 'updatedAt'])) ||
+            (isTenantMember(tenantId) && existing().status == 'new' && incoming().status == 'used' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+        allow delete: if isValidId(cardId) && isVerified() && isTenantAdmin(tenantId);
+      }
+
+      // Subscribers
+      match /subscribers/{subscriberId} {
+        allow get: if isValidId(subscriberId) && isVerified() && isTenantMember(tenantId);
+        allow list: if isVerified() && resource.data.tenantId == tenantId && isTenantMember(tenantId);
+        allow create: if isValidId(subscriberId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidSubscriber(incoming(), tenantId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(subscriberId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidSubscriber(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'consumedMb', 'updatedAt']);
+        allow delete: if isValidId(subscriberId) && isVerified() && isTenantAdmin(tenantId);
+      }
+
+      // Sessions
+      match /sessions/{sessionId} {
+        allow get: if isValidId(sessionId) && isVerified() && isTenantMember(tenantId);
+        allow list: if isVerified() && resource.data.tenantId == tenantId && isTenantMember(tenantId);
+        allow create: if isValidId(sessionId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidSession(incoming(), tenantId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(sessionId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidSession(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rxMb', 'txMb', 'uptimeLabel', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Sales Ledger (Append-only)
+      match /sales/{saleId} {
+        allow get: if isValidId(saleId) && isVerified() && isTenantMember(tenantId);
+        allow list: if isVerified() && resource.data.tenantId == tenantId && isTenantMember(tenantId);
+        allow create: if isValidId(saleId) && isVerified() && isTenantMember(tenantId) &&
+          isValidSale(incoming(), tenantId) &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Reports Snapshots
+      match /reports/{reportId} {
+        allow get: if isValidId(reportId) && isVerified() && isTenantMember(tenantId);
+        allow list: if isVerified() && resource.data.tenantId == tenantId && isTenantMember(tenantId);
+        allow create: if isValidId(reportId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidReport(incoming(), tenantId) &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Captive Portal Settings
+      match /portalSettings/{portalId} {
+        allow get: if isValidId(portalId) && isVerified() && isTenantMember(tenantId);
+        allow list: if isVerified() && resource.data.tenantId == tenantId && isTenantMember(tenantId);
+        allow create: if isValidId(portalId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidPortalSettings(incoming(), tenantId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(portalId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidPortalSettings(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().networkId == existing().networkId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'welcomeTitle', 'subtitle', 'primaryColor', 'backgroundStyle', 'requirePasswordField', 'contactPhone', 'supportUrl', 'termsText', 'instructionsText', 'socialLink', 'updatedAt']);
+        allow delete: if isValidId(portalId) && isVerified() && isTenantAdmin(tenantId);
+      }
+
+      // Tenant Audit Logs (Immutable Append-Only)
+      match /auditLogs/{logId} {
+        allow get: if isValidId(logId) && isVerified() && (isSuperAdmin() || isTenantAdmin(tenantId));
+        allow list: if isVerified() && resource.data.tenantId == tenantId && (isSuperAdmin() || isTenantAdmin(tenantId));
+        allow create: if isValidId(logId) && isVerified() && isTenantMember(tenantId) &&
+          isValidAuditLog(incoming()) &&
+          incoming().tenantId == tenantId &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Backup History Metadata
+      match /backups/{backupId} {
+        allow get: if isValidId(backupId) && isVerified() && (isSuperAdmin() || isTenantAdmin(tenantId));
+        allow list: if isVerified() && resource.data.tenantId == tenantId && (isSuperAdmin() || isTenantAdmin(tenantId));
+        allow create: if isValidId(backupId) && isVerified() && isTenantAdmin(tenantId) &&
+          isValidBackupRecord(incoming()) &&
+          incoming().tenantId == tenantId &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

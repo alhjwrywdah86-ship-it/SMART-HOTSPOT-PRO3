@@ -1,11 +1,42 @@
-<div align="center">
+# SMART-HOTSPOT-PRO
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+نظام تجاري احترافي باللغة العربية (`RTL`) وهوية بصرية سوداء وذهبية لإدارة شبكات الإنترنت التي تعمل بأجهزة **MikroTik RouterOS** وتقنية **Hotspot**.
 
-  <h1>Built with AI Studio</h2>
+يدعم النظام نموذجين تجاريين من قاعدة برمجية واحدة:
+1. **نسخة مستقلة لكل عميل (`Standalone License`):** اسم شبكته وشعاره وبيئته المعزولة بالكامل.
+2. **منصة سحابية متعددة العملاء (`Multi-Tenant SaaS`):** عدة عملاء على نفس المنصة مع عزل حقيقي صارم على مستوى `tenantId` وقواعد `firestore.rules`.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+---
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## حالة المشروع: اكتملت جميع المراحل الـ 12
 
-</div>
+تعمل جميع الوحدات الأساسية جنباً إلى جنب مع خيار التبديل المرن بين **البيانات الحية (`Cloud Firestore`)** و**الوضع التجريبي (`Demo Mode`)**:
+
+1. تأسيس المشروع والهوية والهيكل البرمجي (`React + TypeScript + Tailwind v4 + Express`).
+2. تهيئة **Firebase Authentication (Google)** و**Cloud Firestore** ونشر قواعد الأمان الصارمة (`firestore.rules`).
+3. نظام تعدد العملاء والعزل الكامل والصلاحيات (`RBAC`) وسجلات التدقيق غير القابلة للتعديل.
+4. ربط لوحة **Super Admin** بـ Cloud Firestore (العملاء، الخطط، مراجعة التحويلات اليدوية، الإعدادات العامة، وسجلات المنصة).
+5. ربط **لوحة تحكم العميل** بالمؤشرات الحية والرسوم البيانية من Firestore.
+6. إدارة الشبكات وأجهزة MikroTik المشفرة عبر الخادم (`AES-256-GCM`) مع فصل `routerSecrets` المحظورة القراءة نهائياً من المتصفح.
+7. إدارة الباقات (مع تحقق `Rate Limit`)، والكروت (توليد دفعات + طباعة قوالب + تصدير CSV + تسجيل مبيعات)، والمشتركين والجلسات على Firestore.
+8. تخصيص بوابة الدخول (`Captive Portal`) وتوليد ملف `login.html` الرسمي لتكامل **MikroTik External Login**.
+9. محوّل خادمي فعلي `LiveRouterOsRestAdapter` للتواصل مع **RouterOS v7 REST API (HTTPS)** بمهلة 4.5s وحماية SSRF وقالب **WireGuard VPN**.
+10. تقارير المبيعات واللقطات المالية المحفوظة في Firestore + النسخ الاحتياطي السحابي JSON مع استبعاد أسرار الأجهزة تلقائياً.
+11. حزمة فحوصات الأمان والعزل والأداء داخل صفحة الإعدادات (`/api/security/audit-summary` + `/api/security/isolation-check` + اختبارات Firestore الحية).
+12. التوثيق التجاري الكامل وجاهزية النشر.
+
+---
+
+## التشغيل محلياً
+```bash
+npm install
+npm run dev
+```
+يعمل الخادم على المنفذ `3000`.
+
+---
+
+## الملفات التوثيقية
+- [إرشادات النشر والإنتاج](docs/DEPLOYMENT.md)
+- [الدليل التجاري وتجهيز MikroTik](docs/COMMERCIAL_GUIDE.md)
+- [خطة إعداد Firebase والحدود المجانية](docs/FIREBASE_SETUP_PLAN.md)
