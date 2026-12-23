@@ -143,35 +143,101 @@ export function getRouterOsAdapter(target?: RouterConnectionTarget): RouterOsAda
 }
 
 /**
- * توليد قالب إرشادي آمن لتهيئة نفق WireGuard على RouterOS v7 (دون مفاتيح خاصة حقيقية).
+ * توليد قالب إرشادي محصّن لنفق WireGuard على MikroTik RouterOS v7 (بدون مفاتيح خاصة).
+ * - يترك للراوتر توليد مفتاحه الخاص داخلياً (دون private-key في السكربت).
+ * - يضبط allowed-address على عنوان الخادم المركزي /32 فقط لمنع وصول أي راوتر إلى آخر.
+ * - يربط شهادات TLS على www-ssl و api-ssl ويضيف قواعد جدار حماية صارمة على واجهة النفق.
  */
 export function buildWireGuardRouterOsTemplate(params: {
   routerName: string;
   tunnelSubnet?: string;
   routerTunnelIp?: string;
+  hubTunnelIp?: string;
+  serverPublicKey?: string;
+  endpointAddress?: string;
+  endpointPort?: number;
+  interfaceName?: string;
+  tlsCertName?: string;
+  persistentKeepalive?: number;
+  enableApiSsl?: boolean;
+  enableRestApi?: boolean;
 }): string {
   const safeName = params.routerName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'SMART_WG';
+  const iface = (params.interfaceName || 'wg-hotspot').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 32) || 'wg-hotspot';
   const routerIp = params.routerTunnelIp || '10.200.1.10';
+  const hubIp = params.hubTunnelIp || '10.200.1.1';
   const subnet = params.tunnelSubnet || '10.200.1.0/24';
+  const prefixMatch = subnet.match(/\/([0-9]{1,2})$/);
+  const maskPrefix = prefixMatch ? prefixMatch[1] : '24';
+  const serverPubKey = params.serverPublicKey?.trim() || '<SERVER_PUBLIC_KEY>';
+  const endpointHost = params.endpointAddress?.trim() || '<WIREGUARD_VPS_HOST_OR_IP>';
+  const endpointPort = params.endpointPort && params.endpointPort >= 1 && params.endpointPort <= 65535 ? params.endpointPort : 51820;
+  const keepalive = params.persistentKeepalive && params.persistentKeepalive >= 10 && params.persistentKeepalive <= 300 ? params.persistentKeepalive : 25;
+  const tlsCert = (params.tlsCertName || 'wg-rest-tls').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80) || 'wg-rest-tls';
+  const enableRest = params.enableRestApi !== false;
+  const enableApiSsl = params.enableApiSsl !== false;
 
-  return `# قالب تهيئة آمن لنفق WireGuard على MikroTik RouterOS v7 (${safeName})
-# استبدل القيم بين <...> بمفاتيحك الحقيقية على الجهاز فقط — لا ترفع المفاتيح إلى GitHub.
+  const serviceLines: string[] = [
+    '# تعطيل الواجهات غير المشفرة',
+    '/ip service set api disabled=yes',
+    '/ip service set www disabled=yes',
+    '/ip service set telnet disabled=yes',
+    '/ip service set ftp disabled=yes',
+  ];
 
-/interface wireguard add name=wg-hotspot listen-port=13231
-/ip address add address=${routerIp}/24 interface=wg-hotspot
-/interface wireguard peers add interface=wg-hotspot \\
-  public-key="<SERVER_PUBLIC_KEY>" \\
-  endpoint-address="<BACKEND_PUBLIC_IP>" \\
-  endpoint-port=51820 \\
-  allowed-address=${subnet} \\
-  persistent-keepalive=25
+  if (enableRest) {
+    serviceLines.push(
+      `# تفعيل REST API (HTTPS) على نفق WireGuard وحصره على الخادم المركزي فقط`,
+      `/ip service set www-ssl disabled=no port=443 certificate=${tlsCert} address=${hubIp}/32`
+    );
+  }
+  if (enableApiSsl) {
+    serviceLines.push(
+      `# تفعيل API-SSL (8729) على نفق WireGuard وحصره على الخادم المركزي فقط`,
+      `/ip service set api-ssl disabled=no port=8729 certificate=${tlsCert} address=${hubIp}/32`
+    );
+  }
 
-# حصر خدمة REST API (HTTPS) على نفق WireGuard فقط
-/ip service set www-ssl disabled=no port=443 address=${subnet}
-/ip service set api disabled=yes
-/ip service set api-ssl disabled=no port=8729 address=${subnet}
+  return `# =====================================================================
+# قالب تهيئة WireGuard المحصّن — MikroTik RouterOS v7 (${safeName})
+# SMART-HOTSPOT-PRO | العزل التام: allowed-address=${hubIp}/32
+# مهم: لا تُضف private-key يدوياً في السكربت ولا ترفعه إلى Firestore أو GitHub.
+# سيولّد RouterOS v7 المفتاح الخاص داخلياً على الجهاز بشكل آمن.
+# =====================================================================
 
-# إنشاء مجموعة ومستخدم بصلاحيات محدودة لـ Hotspot فقط
-/user group add name=hotspot-api policy=read,write,api,rest-api
-/user add name=smart_hotspot_api group=hotspot-api password="<STRONG_UNIQUE_PASSWORD>"`;
+# 1) إنشاء واجهة WireGuard (يُولّد المفتاح الخاص تلقائياً على الراوتر)
+/interface wireguard add name=${iface} listen-port=13231 comment="SMART-HOTSPOT-PRO:${safeName}"
+/ip address add address=${routerIp}/${maskPrefix} interface=${iface} comment="Tunnel-IP:${safeName}"
+
+# استخراج المفتاح العام للراوتر لتسجيله في لوحة التحكم (إدارة أنفاق WireGuard)
+/interface wireguard print where name=${iface}
+
+# 2) ربط الراوتر بالخادم المركزي فقط (عزل كامل يمنع وصول راوتر لآخر)
+/interface wireguard peers add interface=${iface} \\
+  public-key="${serverPubKey}" \\
+  endpoint-address="${endpointHost}" \\
+  endpoint-port=${endpointPort} \\
+  allowed-address=${hubIp}/32 \\
+  persistent-keepalive=${keepalive} \\
+  comment="SMART-HOTSPOT-PRO-HUB"
+
+# 3) شهادة TLS لخدمات REST API / API-SSL (RouterOS v7 يتطلب certificate=)
+# استبدل <COMMON_NAME> بعنوان النفق ${routerIp} أو أنشئها موقعة من CA داخلية موثوقة بالخادم:
+# /certificate add name=${tlsCert} common-name=${routerIp} key-size=2048 days-valid=730 key-usage=tls-server
+# /certificate sign ${tlsCert}
+# ثم صدّر شهادة الـ CA فقط (بدون المفتاح الخاص) لاعتمادها على خادم التطبيق.
+
+${serviceLines.join('\n')}
+
+# 4) قواعد جدار الحماية (السماح للإدارة فقط من الخادم المركزي داخل النفق)
+/ip firewall filter add chain=input in-interface=${iface} src-address=${hubIp}/32 protocol=tcp dst-port=443,8729 action=accept place-before=0 comment="ALLOW-SMART-HUB-MGMT"
+/ip firewall filter add chain=input in-interface=${iface} action=drop place-before=1 comment="DROP-OTHER-WG-INPUT"
+/ip firewall filter add chain=forward in-interface=${iface} out-interface=${iface} action=drop comment="ISOLATE-WG-PEERS"
+
+# 5) إنشاء حساب API محدود الصلاحيات لإدارة Hotspot فقط
+/user group add name=hotspot-api policy=read,write,api,rest-api comment="SMART-HOTSPOT-PRO-API"
+/user add name=smart_hotspot_api group=hotspot-api password="<STRONG_UNIQUE_PASSWORD>" comment="Replace with strong random password"
+
+# للتحقق من حالة النفق وآخر Handshake على الراوتر:
+# /interface wireguard peers print detail where interface=${iface}`;
 }

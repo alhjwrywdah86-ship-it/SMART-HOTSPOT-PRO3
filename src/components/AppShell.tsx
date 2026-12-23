@@ -15,6 +15,7 @@ import {
   Receipt,
   Router,
   Settings,
+  Shield,
   ShieldCheck,
   Users,
   X,
@@ -35,6 +36,7 @@ const TENANT_NAV_ITEMS: NavItem[] = [
   { id: 'cloud', label: 'الربط السحابي (Firebase)', icon: Cloud },
   { id: 'networks', label: 'شبكات الإنترنت', icon: Network },
   { id: 'routers', label: 'أجهزة MikroTik', icon: Router },
+  { id: 'wireguard', label: 'إدارة أنفاق WireGuard', icon: Shield },
   { id: 'cards', label: 'كروت الإنترنت', icon: CreditCard },
   { id: 'packages', label: 'الباقات والسرعات', icon: Gauge },
   { id: 'subscribers', label: 'المشتركين', icon: Users },
@@ -82,6 +84,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const navItems: NavItem[] = isSuper
     ? [
         { id: 'super_admin', label: 'لوحة مالك النظام', icon: Layers },
+        { id: 'wireguard', label: 'إدارة أنفاق WireGuard', icon: Shield },
         { id: 'cloud', label: 'الربط السحابي (Firebase)', icon: Cloud },
         { id: 'backups', label: 'النسخ الاحتياطي', icon: Database },
         { id: 'help', label: 'المساعدة والتوثيق', icon: HelpCircle },

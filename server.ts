@@ -5,11 +5,17 @@ import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
 import { encryptSecret, maskSecret } from './src/server/encryption.ts';
 import { buildWireGuardRouterOsTemplate, getRouterOsAdapter } from './src/server/mikrotik/adapter.ts';
+import { getWireGuardHubAdapter } from './src/server/mikrotik/wireguardHub.ts';
+import {
+  authenticateFirebaseRequest,
+  authorizeWireGuardTenantAction,
+} from './src/server/auth/firebaseAdminAuth.ts';
 import {
   encryptPreviewSchema,
   isolationCheckSchema,
   isValidMikroTikHost,
   testConnectionSchema,
+  wireguardHubActionSchema,
   wireguardTemplateSchema,
 } from './src/server/validators.ts';
 
@@ -39,7 +45,7 @@ async function startServer() {
       mode: process.env.APP_RUNTIME_MODE === 'PRODUCTION' ? 'PRODUCTION' : 'DEMO_MODE',
       firebaseConfigured: firebaseConfigured(),
       mikrotikLiveDriverEnabled: true,
-      supportedProtocols: ['rest_api_v7_https', 'wireguard_template', 'api_ssl_ready'],
+      supportedProtocols: ['rest_api_v7_https', 'wireguard_template', 'wireguard_ipam_ready', 'api_ssl_ready'],
       encryptionReady: true,
       timestamp: new Date().toISOString(),
     });
@@ -98,8 +104,108 @@ async function startServer() {
     res.json({
       ok: true,
       script,
-      note: 'قالب إرشادي آمن خالٍ من المفاتيح الخاصة؛ استبدل القيم بين <...> على جهاز MikroTik فقط.',
+      note: 'قالب RouterOS v7 محصّن خالٍ من المفاتيح الخاصة مع عزل /32 وقواعد Firewall وربط شهادة TLS.',
     });
+  });
+
+  // 3b. حالة خادم WireGuard المركزي (صادق: يعيد NOT_CONFIGURED عند غياب VPS خارجي)
+  app.get('/api/wireguard/hub-status', async (_req, res) => {
+    const adapter = getWireGuardHubAdapter();
+    const report = await adapter.getStatus();
+    res.json({
+      ok: true,
+      runtimeMode: process.env.APP_RUNTIME_MODE === 'PRODUCTION' ? 'PRODUCTION' : 'DEMO_MODE',
+      ...report,
+    });
+  });
+
+  // 3c. بوابة تنفيذ أوامر Peers على خادم WireGuard الوسيط (مصادقة Firebase Admin + عزل tenantId + بدون مفاتيح خاصة)
+  app.post('/api/wireguard/hub-action', async (req, res) => {
+    // 1. التحقق الإلزامي من Firebase ID Token قبل أي إجراء (يرجع 401 عند الغياب أو عدم الصلاحية)
+    const authn = await authenticateFirebaseRequest(req.headers.authorization);
+    if (!authn.ok) {
+      res.status(authn.status).json({
+        ok: false,
+        error: authn.error,
+      });
+      return;
+    }
+
+    // 2. التحقق الصارم من بنية المدخلات عبر Zod (دون الوثوق بـ role من المتصفح إطلاقاً)
+    const parsed = wireguardHubActionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: 'بيانات طلب WireGuard Hub غير صالحة أو تحتوي على صيغة مفتاح عام غير مطابقة.',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const data = parsed.data;
+
+    // 3. التحقق من الصلاحيات وملكية tenantId من مصدر موثوق على الخادم (Fail-Closed: 403)
+    const authz = await authorizeWireGuardTenantAction(authn.user, authn.idToken, data.tenantId);
+    if (!authz.ok) {
+      res.status(authz.status).json({
+        ok: false,
+        error: authz.error,
+      });
+      return;
+    }
+
+    const verifiedTenantId = authz.actor.tenantId;
+    const adapter = getWireGuardHubAdapter();
+
+    if (data.action === 'sync_peer') {
+      if (!data.peerId || !data.routerName || !data.publicKey || !data.tunnelIp) {
+        res.status(400).json({ ok: false, error: 'يلزم تمرير peerId و routerName و publicKey و tunnelIp.' });
+        return;
+      }
+      const result = await adapter.syncPeer({
+        tenantId: verifiedTenantId,
+        peerId: data.peerId,
+        routerName: data.routerName,
+        publicKey: data.publicKey,
+        tunnelIp: data.tunnelIp,
+        allowedAddress: `${data.tunnelIp}/32`,
+        enabled: data.enabled !== false,
+        persistentKeepalive: data.persistentKeepalive ?? 25,
+      });
+      res.status(result.hubStatus === 'NOT_CONFIGURED' ? 503 : result.ok ? 200 : 502).json(result);
+      return;
+    }
+
+    if (data.action === 'toggle_peer') {
+      if (!data.publicKey || !data.tunnelIp || typeof data.enabled !== 'boolean') {
+        res.status(400).json({ ok: false, error: 'يلزم تمرير publicKey و tunnelIp و enabled.' });
+        return;
+      }
+      const result = await adapter.togglePeer({
+        tenantId: verifiedTenantId,
+        peerId: data.peerId || 'peer',
+        routerName: data.routerName || 'router',
+        publicKey: data.publicKey,
+        tunnelIp: data.tunnelIp,
+        allowedAddress: `${data.tunnelIp}/32`,
+        enabled: data.enabled,
+      });
+      res.status(result.hubStatus === 'NOT_CONFIGURED' ? 503 : result.ok ? 200 : 502).json(result);
+      return;
+    }
+
+    if (data.action === 'remove_peer') {
+      if (!data.publicKey || !data.tunnelIp) {
+        res.status(400).json({ ok: false, error: 'يلزم تمرير publicKey و tunnelIp لحذف Peer.' });
+        return;
+      }
+      const result = await adapter.removePeer(data.publicKey, data.tunnelIp);
+      res.status(result.hubStatus === 'NOT_CONFIGURED' ? 503 : result.ok ? 200 : 502).json(result);
+      return;
+    }
+
+    const result = await adapter.getTelemetry(verifiedTenantId, data.publicKeys || []);
+    res.status(result.hubStatus === 'NOT_CONFIGURED' ? 503 : result.ok ? 200 : 502).json(result);
   });
 
   // 4. نقطة تحقق تشفّر كلمات مرور الأجهزة على الخادم بـ AES-256-GCM دون إعادتها كنص عادي

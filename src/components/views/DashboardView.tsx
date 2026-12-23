@@ -66,6 +66,24 @@ export const DashboardView: React.FC = () => {
   const [liveData, setLiveData] = useState<LiveTenantDashboardData | null>(null);
   const [loadingLive, setLoadingLive] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [wgHubStatus, setWgHubStatus] = useState<'NOT_CONFIGURED' | 'REACHABLE' | 'UNREACHABLE' | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/wireguard/hub-status')
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data && typeof data.hubStatus === 'string') {
+          setWgHubStatus(data.hubStatus);
+        }
+      })
+      .catch(() => {
+        if (active) setWgHubStatus('NOT_CONFIGURED');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // التبديل التلقائي للوضع السحابي عند توفر حساب موثق ومساحة عمل في Firestore
   useEffect(() => {
@@ -214,6 +232,30 @@ export const DashboardView: React.FC = () => {
           </div>
         }
       />
+
+      {wgHubStatus === 'NOT_CONFIGURED' ? (
+        <div className="rounded-xl border border-[#D4AF37]/30 bg-[#16140F] px-5 py-3.5 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="space-y-0.5 leading-relaxed">
+            <div className="font-medium text-[#E5C558]">
+              إعداد خادم WireGuard الخارجي مطلوب{' '}
+              <span className="text-[#71717A] font-normal" aria-hidden="true">·</span>{' '}
+              <span className="font-mono">NOT_CONFIGURED</span>
+            </div>
+            <p className="text-[#D4D4D8]">
+              متغيرا البيئة <span className="font-mono">WIREGUARD_HUB_URL</span> و{' '}
+              <span className="font-mono">WIREGUARD_HUB_API_TOKEN</span> غير مضبوطين حالياً. يعمل النظام بأمان في وضع{' '}
+              <span className="font-mono">DEMO_MODE</span> وتم تعطيل إضافة أو حذف أنفاق WireGuard الحقيقية حتى تجهيز خادم VPS خارجي.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveRoute('wireguard')}
+            className="px-3.5 py-2 rounded-lg border border-[#D4AF37]/40 text-[#E5C558] hover:bg-[#D4AF37]/10 text-xs font-medium shrink-0 cursor-pointer whitespace-nowrap"
+          >
+            إدارة أنفاق WireGuard
+          </button>
+        </div>
+      ) : null}
 
       {mode === 'cloud' ? (
         <div className="space-y-6">

@@ -374,6 +374,50 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["productName", "runtimeMode", "phase", "updatedAt"]
+    },
+    "WireGuardHubConfig": {
+      "title": "WireGuardHubConfig",
+      "description": "Central WireGuard Hub non-secret settings (no private keys or API tokens stored in Firestore).",
+      "type": "object",
+      "properties": {
+        "hubName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "endpointHost": { "type": "string", "maxLength": 255 },
+        "endpointPort": { "type": "integer" },
+        "tunnelCidr": { "type": "string", "minLength": 7, "maxLength": 32 },
+        "hubIp": { "type": "string", "minLength": 7, "maxLength": 15 },
+        "serverPublicKey": { "type": "string", "maxLength": 44 },
+        "tlsCertName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "interfaceName": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "hubStatus": { "type": "string", "enum": ["NOT_CONFIGURED", "PENDING_VERIFICATION", "ACTIVE"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hubName", "endpointHost", "endpointPort", "tunnelCidr", "hubIp", "serverPublicKey", "tlsCertName", "interfaceName", "hubStatus", "updatedAt"]
+    },
+    "WireGuardPeer": {
+      "title": "WireGuardPeer",
+      "description": "Tenant-isolated WireGuard peer record storing router public key and unique /32 tunnel IP only (never private keys).",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "routerId": { "type": "string", "maxLength": 128 },
+        "routerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "publicKey": { "type": "string", "minLength": 44, "maxLength": 44, "pattern": "^[A-Za-z0-9+/]{43}=$" },
+        "tunnelIp": { "type": "string", "minLength": 7, "maxLength": 15 },
+        "allowedAddress": { "type": "string", "minLength": 10, "maxLength": 18 },
+        "hubIp": { "type": "string", "minLength": 7, "maxLength": 15 },
+        "persistentKeepalive": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending_hub", "active_no_handshake", "connected", "stale", "disconnected", "disabled"] },
+        "lastHandshakeAt": { "type": "string", "maxLength": 40 },
+        "rxBytes": { "type": "integer" },
+        "txBytes": { "type": "integer" },
+        "endpointSeen": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "routerName", "publicKey", "tunnelIp", "allowedAddress", "hubIp", "persistentKeepalive", "enabled", "status", "rxBytes", "txBytes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -399,6 +443,8 @@
     "/tenants/{tenantId}/reports/{reportId}": { "schema": { "$ref": "#/entities/ReportSnapshot" }, "description": "Reports snapshots." },
     "/tenants/{tenantId}/portalSettings/{portalId}": { "schema": { "$ref": "#/entities/PortalSettings" }, "description": "Captive portal customization." },
     "/tenants/{tenantId}/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Tenant immutable audit log." },
-    "/tenants/{tenantId}/backups/{backupId}": { "schema": { "$ref": "#/entities/BackupRecord" }, "description": "Tenant backup history." }
+    "/tenants/{tenantId}/backups/{backupId}": { "schema": { "$ref": "#/entities/BackupRecord" }, "description": "Tenant backup history." },
+    "/wireguardHubs/{hubId}": { "schema": { "$ref": "#/entities/WireGuardHubConfig" }, "description": "Central WireGuard Hub non-secret settings." },
+    "/tenants/{tenantId}/wireguardPeers/{peerId}": { "schema": { "$ref": "#/entities/WireGuardPeer" }, "description": "Tenant-isolated WireGuard peers (public key only, no private keys)." }
   }
 }

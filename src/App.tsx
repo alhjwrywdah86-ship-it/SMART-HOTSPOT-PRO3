@@ -13,6 +13,7 @@ import { ReportsView, SalesView } from './components/views/SalesReportsView';
 import { StaffView } from './components/views/StaffView';
 import { SessionsView, SubscribersView } from './components/views/SubscribersSessionsView';
 import { SuperAdminView } from './components/views/SuperAdminView';
+import { WireGuardView } from './components/views/WireGuardView';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
 import { FirebaseProvider } from './context/FirebaseContext';
 
@@ -32,6 +33,8 @@ const RouteViewport: React.FC = () => {
       return <NetworksView />;
     case 'routers':
       return <RoutersView />;
+    case 'wireguard':
+      return <WireGuardView />;
     case 'cards':
       return <CardsView />;
     case 'packages':

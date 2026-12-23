@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Copy, Plus, RefreshCw, ShieldCheck, Terminal } from 'lucide-react';
+import { Copy, Plus, RefreshCw, Shield, ShieldCheck, Terminal } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { useFirebase } from '../../context/FirebaseContext';
 import {
@@ -246,6 +246,11 @@ export const RoutersView: React.FC = () => {
         body: JSON.stringify({
           routerName,
           routerTunnelIp: /^10\./.test(host) ? host : '10.200.1.10',
+          hubTunnelIp: '10.200.1.1',
+          tunnelSubnet: '10.200.1.0/24',
+          tlsCertName: 'wg-rest-tls',
+          enableRestApi: true,
+          enableApiSsl: true,
         }),
       });
       const data = await res.json();
@@ -263,16 +268,26 @@ export const RoutersView: React.FC = () => {
         title="أجهزة MikroTik"
         subtitle="إدارة أجهزة RouterOS عبر الخادم الخلفي فقط، مع تشفير AES-256-GCM ومحول RouterOS v7 REST HTTPS وقالب WireGuard VPN."
         action={
-          canManage ? (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowForm((v) => !v)}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#E5C558] text-[#0A0A0C] text-xs font-semibold cursor-pointer"
+              onClick={() => setActiveRoute('wireguard')}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D4AF37]/40 text-[#E5C558] hover:bg-[#D4AF37]/10 text-xs font-medium cursor-pointer"
             >
-              <Plus size={15} />
-              إضافة جهاز MikroTik
+              <Shield size={14} />
+              إدارة أنفاق WireGuard
             </button>
-          ) : null
+            {canManage ? (
+              <button
+                type="button"
+                onClick={() => setShowForm((v) => !v)}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#E5C558] text-[#0A0A0C] text-xs font-semibold cursor-pointer"
+              >
+                <Plus size={15} />
+                إضافة جهاز MikroTik
+              </button>
+            ) : null}
+          </div>
         }
       />
 

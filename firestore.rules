@@ -87,6 +87,20 @@ service cloud.firestore {
       return val is string && val.size() >= 3 && val.size() <= 32 && val.matches('^[0-9]+([kKmMgG])?/[0-9]+([kKmMgG])?$');
     }
 
+    function isValidIpv4(val) {
+      return val is string && val.size() >= 7 && val.size() <= 15 &&
+        val.matches('^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$');
+    }
+
+    function isValidWgPublicKey(val) {
+      return val is string && val.size() == 44 && val.matches('^[A-Za-z0-9+/]{43}=$');
+    }
+
+    function isValidWgCidr(val) {
+      return val is string && val.size() >= 9 && val.size() <= 18 &&
+        val.matches('^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)/([89]|[12][0-9]|3[0-2])$');
+    }
+
     // ------------------------------------------------------------------
     // Validation Blueprints (Called on both create and update)
     // ------------------------------------------------------------------
@@ -384,6 +398,44 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidWireGuardHub(data) {
+      return data.keys().hasAll(['hubName', 'endpointHost', 'endpointPort', 'tunnelCidr', 'hubIp', 'serverPublicKey', 'tlsCertName', 'interfaceName', 'hubStatus', 'updatedAt']) &&
+        data.keys().hasOnly(['hubName', 'endpointHost', 'endpointPort', 'tunnelCidr', 'hubIp', 'serverPublicKey', 'tlsCertName', 'interfaceName', 'hubStatus', 'notes', 'updatedAt']) &&
+        hasValidStr(data, 'hubName', 2, 80) &&
+        data.endpointHost is string && data.endpointHost.size() <= 255 &&
+        data.endpointPort is int && data.endpointPort >= 1 && data.endpointPort <= 65535 &&
+        isValidWgCidr(data.tunnelCidr) &&
+        isValidIpv4(data.hubIp) &&
+        (data.serverPublicKey == '' || isValidWgPublicKey(data.serverPublicKey)) &&
+        hasValidStr(data, 'tlsCertName', 1, 80) &&
+        hasValidStr(data, 'interfaceName', 2, 32) &&
+        data.hubStatus in ['NOT_CONFIGURED', 'PENDING_VERIFICATION', 'ACTIVE'] &&
+        isOptionalStr(data, 'notes', 500) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWireGuardPeer(data, tenantId) {
+      return data.keys().hasAll(['tenantId', 'routerName', 'publicKey', 'tunnelIp', 'allowedAddress', 'hubIp', 'persistentKeepalive', 'enabled', 'status', 'rxBytes', 'txBytes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'routerId', 'routerName', 'publicKey', 'tunnelIp', 'allowedAddress', 'hubIp', 'persistentKeepalive', 'enabled', 'status', 'lastHandshakeAt', 'rxBytes', 'txBytes', 'endpointSeen', 'notes', 'createdAt', 'updatedAt']) &&
+        data.tenantId == tenantId &&
+        isOptionalStrOrNull(data, 'routerId', 128) &&
+        hasValidStr(data, 'routerName', 2, 120) &&
+        isValidWgPublicKey(data.publicKey) &&
+        isValidIpv4(data.tunnelIp) &&
+        data.allowedAddress == (data.tunnelIp + '/32') &&
+        isValidIpv4(data.hubIp) &&
+        data.persistentKeepalive is int && data.persistentKeepalive >= 10 && data.persistentKeepalive <= 300 &&
+        data.enabled is bool &&
+        data.status in ['pending_hub', 'active_no_handshake', 'connected', 'stale', 'disconnected', 'disabled'] &&
+        isOptionalStrOrNull(data, 'lastHandshakeAt', 40) &&
+        data.rxBytes is int && data.rxBytes >= 0 &&
+        data.txBytes is int && data.txBytes >= 0 &&
+        isOptionalStr(data, 'endpointSeen', 80) &&
+        isOptionalStr(data, 'notes', 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ------------------------------------------------------------------
     // Platform Top-Level Collections
     // ------------------------------------------------------------------
@@ -486,6 +538,20 @@ service cloud.firestore {
         isValidAuditLog(incoming()) &&
         incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // Central WireGuard Hub non-secret configuration (No private keys or API tokens allowed)
+    match /wireguardHubs/{hubId} {
+      allow get: if isValidId(hubId) && isVerified();
+      allow list: if isVerified() && resource.data.hubStatus in ['NOT_CONFIGURED', 'PENDING_VERIFICATION', 'ACTIVE'];
+      allow create: if isValidId(hubId) && isSuperAdmin() &&
+        isValidWireGuardHub(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(hubId) && isSuperAdmin() &&
+        isValidWireGuardHub(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['hubName', 'endpointHost', 'endpointPort', 'tunnelCidr', 'hubIp', 'serverPublicKey', 'tlsCertName', 'interfaceName', 'hubStatus', 'notes', 'updatedAt']);
+      allow delete: if false;
     }
 
     // ------------------------------------------------------------------
@@ -716,6 +782,23 @@ service cloud.firestore {
           incoming().tenantId == tenantId &&
           incoming().createdAt == request.time;
         allow update, delete: if false;
+      }
+
+      // WireGuard Peers (Public Key Only — Strict /32 Isolation, Zero Private Keys)
+      match /wireguardPeers/{peerId} {
+        allow get: if isValidId(peerId) && isVerified() && (isSuperAdmin() || isTenantMember(tenantId));
+        allow list: if isVerified() && resource.data.tenantId == tenantId && (isSuperAdmin() || isTenantMember(tenantId));
+        allow create: if isValidId(peerId) && isVerified() && (isSuperAdmin() || isTenantAdmin(tenantId)) &&
+          isValidWireGuardPeer(incoming(), tenantId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(peerId) && isVerified() && (isSuperAdmin() || isTenantAdmin(tenantId)) &&
+          isValidWireGuardPeer(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['routerId', 'routerName', 'publicKey', 'tunnelIp', 'allowedAddress', 'hubIp', 'persistentKeepalive', 'enabled', 'status', 'lastHandshakeAt', 'rxBytes', 'txBytes', 'endpointSeen', 'notes', 'updatedAt']);
+        allow delete: if isValidId(peerId) && isVerified() && (isSuperAdmin() || isTenantAdmin(tenantId));
       }
     }
   }

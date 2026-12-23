@@ -315,6 +315,7 @@ export type AppRoute =
   | 'cloud'
   | 'networks'
   | 'routers'
+  | 'wireguard'
   | 'cards'
   | 'packages'
   | 'subscribers'
